@@ -33,14 +33,14 @@ param tags object = {}
 @allowed(['Cool', 'Hot', 'Premium' ])
 param accessTier string = 'Hot'
 
-@description('Allow or disallow public access to all blobs or containers in the storage account. The default interpretation is true for this property.')
-param allowBlobPublicAccess bool = true
+@description('Allow or disallow public access to all blobs or containers in the storage account. Disabled by default; the application authenticates with Microsoft Entra ID.')
+param allowBlobPublicAccess bool = false
 
 @description('Allow or disallow cross AAD tenant object replication. The default interpretation is true for this property.')
 param allowCrossTenantReplication bool = true
 
 @description('Indicates whether the storage account permits requests to be authorized with the account access key via Shared Key. If false, then all requests, including shared access signatures, must be authorized with Microsoft Entra ID. The default value is null, which is equivalent to true.')
-param allowSharedKeyAccess bool = true
+param allowSharedKeyAccess bool = false
 
 @description('The list of application identities to be granted contributor access to the application resources.')
 param contributorIdentities ApplicationIdentity[] = []

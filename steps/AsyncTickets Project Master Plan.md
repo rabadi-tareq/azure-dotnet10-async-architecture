@@ -94,7 +94,12 @@
 
 ### Item 3: Security & IAM Boundary Hardening
 
-**Status: NOT STARTED**
+**Status: COMPLETE** (see `steps/item3-review-notes.md`). Done: Service Bus `listKeys` secrets and the unused SAS rule removed; storage module defaults changed to no shared key and no public blob access; keyless settings and role assignments reviewed.
+
+**Deferred (not scheduled; address when the trigger happens):**
+* SQL: the app identity gets no SQL role in the Bicep. When SQL is added to `azure-profile.bicep`, find out how the apps connect and grant `db_datareader` and `db_datawriter` (not `db_owner`).
+* Blob: the app identity has Blob Data Contributor. When the renderer is deployed to Container Apps with its own identity, split into Reader (API) and Contributor (renderer).
+* Service Bus per-queue role scoping: optional, low value.
 
 **Azure session:** Not needed. Review plus one Bicep fix.
 

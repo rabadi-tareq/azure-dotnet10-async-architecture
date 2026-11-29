@@ -88,25 +88,9 @@ var ticketContainerName = 'tickets'
 var renderingQueues = [
   {
     name: 'ticket-render-requests'
-    authorizationRules: [
-      {
-        name: 'manage-render-queue-policy'
-        rights: [
-          'Listen'
-          'Manage'
-          'Send'
-        ]
-      }
-    ]
   }
   {
     name: 'ticket-render-completions'
-
-
-    // This is a workaround for a bug in the service bus module https://github.com/Azure/ResourceModules/issues/2867
-    // Authorization rules should be optional and not required when using RBAC roles, but due to the bug, we need to
-    // provide an empty array explicitly.
-    authorizationRules: []
   }
 ]
 
@@ -619,7 +603,7 @@ module serviceBusNamespace 'br/public:avm/res/service-bus/namespace:0.2.3' = {
 
     queues: [ for queue in renderingQueues: {
         name: queue.name
-        authorizationRules: queue.authorizationRules
+        authorizationRules: []
       }
     ]
   }
