@@ -159,8 +159,10 @@ public static class ServiceCollectionExtensions
             {
                 var configurationOptions = ConfigurationOptions.Parse(redisCacheConnectionString);
 
-                if (!redisCacheConnectionString.Contains("localhost", StringComparison.OrdinalIgnoreCase))
+                if (configuration.GetValue("App:RedisCache:UseEntraAuth", true))
                 {
+                    configurationOptions.Ssl = true;
+                    configurationOptions.AbortOnConnectFail = false;
                     configurationOptions.ConfigureForAzureWithTokenCredentialAsync(token).GetAwaiter().GetResult();
                 }
 

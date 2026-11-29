@@ -25,10 +25,10 @@
 
 1. **Local Profile (`$0`):** Runs everything offline via Docker Compose with emulators (Azurite, Service Bus Emulator, SQL Server Linux, Redis, Aspire Dashboard). No Azure resources are used.
 2. **Azure Dev Profile (cheapest SKUs, a few dollars at most per session):** Used only to verify what emulators cannot (Managed Identities, RBAC, `disableLocalAuth`, Bicep deployment).
-   * Use `environmentType = 'dev'` so the enterprise networking modules are skipped.
+   * The Azure profile is a reusable, growing artifact: `infra/azure-profile.bicep` (subscription scope, one toggle per service, cheapest SKUs) deployed by the manual-dispatch workflow `.github/workflows/azure-deploy.yml` (login with the `AZURE_CREDENTIALS` secret). Each roadmap item that needs Azure adds its services to it. The upstream all-in-one `main.bicep`, `azure.yaml` and inherited workflows were removed so nothing can deploy the enterprise architecture by accident. See `azure/instructions.md` and `steps/item2-azure-profile-plan.md`.
    * Use the cheapest SKUs that still satisfy the feature being verified, and report the estimated cost before deploying.
    * Deploy gradually: only when a change needs cloud testing, and only the resources that change requires. Never run a full-solution deployment without explicit approval.
-   * Run `azd down` immediately after every cloud session. Never leave resources running.
+   * Remove the resources after every cloud session by running the cleanup workflow (it deletes the resource groups of the test subscription, nightly and on demand). Never leave resources running.
 
 ---
 
@@ -79,7 +79,7 @@
 
 ### Item 2: Migrate Azure Cache for Redis → Azure Managed Redis (Keyless)
 
-**Status: NOT STARTED**
+**Status: IN PROGRESS.** Code, Bicep (`infra/core/database/azure-managed-redis.bicep`), the Azure profile, the deploy workflow with a built-in keyless test, and docs are done. The local profile was verified. Remaining: run the Azure session (workflow plus cleanup), confirm the PASS line, then mark complete. Cost estimate: `Balanced_B0` is $0.016 per hour in East US (a short session is a few cents). Details: `steps/item2-azure-profile-plan.md`.
 
 **Azure session:** Needed, but only to verify keyless Entra access to Managed Redis. Deploy only what this item changes, and report the estimated cost first.
 

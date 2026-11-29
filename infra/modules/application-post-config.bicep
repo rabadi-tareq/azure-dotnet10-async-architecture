@@ -1,4 +1,4 @@
-﻿targetScope = 'subscription'
+targetScope = 'subscription'
 
 /*
 ** Application Infrastructure post-configuration
@@ -31,10 +31,10 @@ param keyVaultName string
 @description('Name of the hub resource group containing the key vault.')
 param kvResourceGroupName string
 
-@description('Name of the primary resource group containing application resources such as Azure Cache for Redis and Azure Service Bus.')
+@description('Name of the primary resource group containing application resources such as Azure Managed Redis and Azure Service Bus.')
 param applicationResourceGroupNamePrimary string
 
-@description('Name of the secondary resource group containing application resources such as Azure Cache for Redis and Azure Service Bus.')
+@description('Name of the secondary resource group containing application resources such as Azure Managed Redis and Azure Service Bus.')
 param applicationResourceGroupNameSecondary string
 
 @description('Name of the primary Service Bus namespace.')

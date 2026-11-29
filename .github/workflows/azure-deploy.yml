@@ -1,0 +1,82 @@
+# Deploys the AsyncTickets Azure execution profile (infra/azure-profile.bicep).
+# Manual trigger only. Resources are removed by the separate cleanup workflow.
+# See azure/instructions.md.
+
+name: Azure Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      location:
+        description: Azure region
+        default: eastus
+        required: true
+
+permissions:
+  contents: read
+
+concurrency: azure-deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Log in to Azure
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Get the object ID of the signed-in identity
+        id: identity
+        run: |
+          token=$(az account get-access-token --resource https://management.azure.com/ --query accessToken -o tsv)
+          echo "::add-mask::$token"
+          payload=$(echo "$token" | cut -d. -f2 | tr '_-' '/+')
+          while [ $(( ${#payload} % 4 )) -ne 0 ]; do payload="${payload}="; done
+          oid=$(echo "$payload" | base64 -d 2>/dev/null | jq -r .oid)
+          if [ -z "$oid" ] || [ "$oid" = "null" ]; then
+            echo "Could not read the object ID from the access token."
+            exit 1
+          fi
+          echo "oid=$oid" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy the Azure profile
+        id: deploy
+        run: |
+          az deployment sub create \
+            --name "asynctickets-${{ github.run_id }}" \
+            --location "${{ inputs.location }}" \
+            --template-file infra/azure-profile.bicep \
+            --parameters infra/azure-profile.parameters.json \
+            --parameters location="${{ inputs.location }}" principalId="${{ steps.identity.outputs.oid }}" \
+            --query "properties.outputs.{host:REDIS_HOST_NAME.value, port:REDIS_PORT.value}" -o json > outputs.json
+          echo "host=$(jq -r .host outputs.json)" >> "$GITHUB_OUTPUT"
+          echo "port=$(jq -r .port outputs.json)" >> "$GITHUB_OUTPUT"
+          echo "Redis endpoint: $(jq -r .host outputs.json):$(jq -r .port outputs.json)"
+
+      - name: Install redis-cli
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq redis-tools
+
+      # Keyless proof for Item 2: connect with a Microsoft Entra token, no access key.
+      - name: Test keyless Entra access to Managed Redis
+        run: |
+          token=$(az account get-access-token --scope https://redis.azure.com/.default --query accessToken -o tsv)
+          echo "::add-mask::$token"
+          for attempt in 1 2 3 4 5 6; do
+            result=$(redis-cli -c --tls -h "${{ steps.deploy.outputs.host }}" -p "${{ steps.deploy.outputs.port }}" \
+              --user "${{ steps.identity.outputs.oid }}" --pass "$token" --no-auth-warning \
+              SET keyless-test ok 2>&1) && break
+            echo "Attempt $attempt not ready yet; waiting for the access policy to apply."
+            sleep 20
+          done
+          value=$(redis-cli -c --tls -h "${{ steps.deploy.outputs.host }}" -p "${{ steps.deploy.outputs.port }}" \
+            --user "${{ steps.identity.outputs.oid }}" --pass "$token" --no-auth-warning GET keyless-test 2>&1)
+          if [ "$value" = "ok" ]; then
+            echo "PASS: keyless Entra access to Managed Redis works."
+          else
+            echo "FAIL: expected 'ok', got: $value"
+            exit 1
+          fi
