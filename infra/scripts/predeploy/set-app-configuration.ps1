@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     This script will be run by the Azure Developer CLI, and will have access to the AZD_* vars
     This ensures the the app configuration service is reachable from the current environment.
@@ -91,9 +91,10 @@ function Get-WorkloadRedisManagedIdentityConnectionString {
     Write-Host "`tGetting redis server connection for $highlightColor'$ResourceGroupName'$defaultColor"
 
     $group = Get-AzResourceGroup -Name $ResourceGroupName
-    $redisName = "application-redis-db-$($group.Tags["ResourceToken"])"
+    $redisName = "redis-$($group.Tags["ResourceToken"])"
 
-    return "$redisName.redis.cache.windows.net:6380,ssl=True,abortConnect=False"
+    # Azure Managed Redis: TLS-only endpoint on port 10000, authenticated with Microsoft Entra ID
+    return "$redisName.$($group.Location).redis.azure.net:10000"
 }
 
 function Get-WorkloadStorageAccount {
@@ -368,7 +369,7 @@ try {
     Set-AzAppConfigurationKeyValue -Endpoint $configStore.Endpoint -Key App:AsyncTicketsApi:BaseUri -Value $asyncticketsBaseUri > $null
 
     Write-Host "Set values for redis..."
-    Set-AzAppConfigurationKeyValue -Endpoint $configStore.Endpoint -Key App:Redis:ConnectionString -Value $redisConnectionString > $null
+    Set-AzAppConfigurationKeyValue -Endpoint $configStore.Endpoint -Key App:RedisCache:ConnectionString -Value $redisConnectionString > $null
 
     Write-Host "Set values for key vault references..."
     Set-AzAppConfigurationKeyValue -Endpoint $configStore.Endpoint -Key Api:MicrosoftEntraId:ClientId -Value "{ `"uri`":`"$($keyVaultUri)secrets/Api--MicrosoftEntraId--ClientId`"}" -ContentType 'application/vnd.microsoft.appconfig.keyvaultref+json;charset=utf-8' > $null

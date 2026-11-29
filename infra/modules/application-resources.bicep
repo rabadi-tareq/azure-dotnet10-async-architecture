@@ -421,10 +421,10 @@ module webFrontendFrontDoorRoute '../core/security/front-door-route.bicep' = if 
 }
 
 /*
-** Azure Cache for Redis
+** Azure Managed Redis
 */
 
-module redis '../core/database/azure-cache-for-redis.bicep' = {
+module redis '../core/database/azure-managed-redis.bicep' = {
   name: 'application-redis-db-${deploymentSettings.resourceToken}'
   scope: resourceGroup
   params: {
@@ -433,9 +433,7 @@ module redis '../core/database/azure-cache-for-redis.bicep' = {
     diagnosticSettings: diagnosticSettings
     logAnalyticsWorkspaceId: logAnalyticsWorkspaceId
     // vault provided by Hub resource group when network isolated
-    redisCacheSku: deploymentSettings.isProduction ? 'Standard' : 'Basic'
-    redisCacheFamily: 'C'
-    redisCacheCapacity: deploymentSettings.isProduction ? 1 : 0
+    sku: 'Balanced_B0'
 
     privateEndpointSettings: deploymentSettings.isNetworkIsolated
       ? {
@@ -450,18 +448,23 @@ module redis '../core/database/azure-cache-for-redis.bicep' = {
       {
         alias: ownerManagedIdentity.name
         objectId: ownerManagedIdentity.outputs.principal_id
-        accessPolicy: 'Data Contributor'
+      }
+      {
+        alias: appManagedIdentity.name
+        objectId: appManagedIdentity.outputs.principal_id
       }
     ] : [
       {
         alias: ownerManagedIdentity.name
         objectId: ownerManagedIdentity.outputs.principal_id
-        accessPolicy: 'Data Contributor'
+      }
+      {
+        alias: appManagedIdentity.name
+        objectId: appManagedIdentity.outputs.principal_id
       }
       {
         alias: deploymentSettings.principalId
         objectId: deploymentSettings.principalId
-        accessPolicy: 'Data Contributor'
       }
     ]
   }

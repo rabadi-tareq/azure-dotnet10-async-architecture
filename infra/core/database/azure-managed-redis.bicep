@@ -1,13 +1,10 @@
 targetScope = 'resourceGroup'
 
 /*
-** Azure Cache for Redis
-** Copyright (C) 2023 Microsoft, Inc.
-** All Rights Reserved
+** Azure Managed Redis
 **
-***************************************************************************
-**
-** Creates an Azure Cache for Redis resource, including permission grants and diagnostics.
+** Creates an Azure Managed Redis cluster and database with access keys disabled
+** (Microsoft Entra ID authentication only), including permission grants and diagnostics.
 */
 
 // ========================================================================
@@ -44,71 +41,53 @@ param logAnalyticsWorkspaceId string = ''
 ** Settings
 */
 
-@description('Specify a boolean value that indicates whether to allow access via non-SSL ports.')
-param enableNonSslPort bool = false
-
-@description('Specify the pricing tier of the new Azure Redis Cache.')
-@allowed([
-  'Basic'
-  'Standard'
-  'Premium'
-])
-param redisCacheSku string = 'Standard'
-
-@description('Specify the family for the sku. C = Basic/Standard, P = Premium.')
-@allowed([
-  'C'
-  'P'
-])
-param redisCacheFamily string = 'C'
-
-@description('Specify the size of the new Azure Redis Cache instance. Valid values: for C (Basic/Standard) family (0, 1, 2, 3, 4, 5, 6), for P (Premium) family (1, 2, 3, 4)')
-@allowed([
-  0
-  1
-  2
-  3
-  4
-  5
-  6
-])
-param redisCacheCapacity int = 1
+@description('The Azure Managed Redis SKU. Balanced_B0 is the cheapest option and is sufficient for dev.')
+param sku string = 'Balanced_B0'
 
 @description('If set, the private endpoint settings for this resource')
 param privateEndpointSettings PrivateEndpointSettings?
 
+@description('The identities that are granted data access through Entra ID. Groups are not supported.')
 param users RedisUser[] = []
 
 // ========================================================================
 // AZURE RESOURCES
 // ========================================================================
 
-resource cache 'Microsoft.Cache/redis@2023-08-01' = {
+resource cluster 'Microsoft.Cache/redisEnterprise@2025-04-01' = {
   name: name
   location: location
   tags: tags
+  sku: {
+    name: sku
+  }
   properties: {
-    enableNonSslPort: enableNonSslPort
     minimumTlsVersion: '1.2'
-    sku: {
-      capacity: redisCacheCapacity
-      family: redisCacheFamily
-      name: redisCacheSku
-    }
-    redisConfiguration: {
-      'aad-enabled': 'true'
-    }
+    highAvailability: 'Disabled'
+  }
+}
+
+resource database 'Microsoft.Cache/redisEnterprise/databases@2025-04-01' = {
+  name: 'default'
+  parent: cluster
+  properties: {
+    accessKeysAuthentication: 'Disabled'
+    clientProtocol: 'Encrypted'
+    clusteringPolicy: 'OSSCluster'
+    evictionPolicy: 'NoEviction'
+    port: 10000
   }
 }
 
 @batchSize(1)
-resource redisCacheBuiltInAccessPolicyAssignment 'Microsoft.Cache/redis/accessPolicyAssignments@2023-08-01' = [for user in users: {
-  name: guid(resourceGroup().id, name, user.accessPolicy, user.objectId)
-  parent: cache
+resource accessPolicyAssignment 'Microsoft.Cache/redisEnterprise/databases/accessPolicyAssignments@2025-04-01' = [for user in users: {
+  name: guid(resourceGroup().id, name, user.objectId)
+  parent: database
   properties: {
-    accessPolicyName: user.accessPolicy
-    objectId: user.objectId
-    objectIdAlias: user.alias
+    accessPolicyName: 'default'
+    user: {
+      objectId: user.objectId
+    }
   }
 }]
 
@@ -122,22 +101,22 @@ module privateEndpoint '../network/private-endpoint.bicep' = if (privateEndpoint
     dnsRsourceGroupName: privateEndpointSettings == null ? resourceGroup().name : privateEndpointSettings!.dnsResourceGroupName
 
     // Dependencies
-    linkServiceId: cache.id
-    linkServiceName: cache.name
+    linkServiceId: cluster.id
+    linkServiceName: cluster.name
     subnetId: privateEndpointSettings != null ? privateEndpointSettings!.subnetId : ''
 
     // Settings
-    dnsZoneName: 'privatelink.redis.cache.windows.net'
-    groupIds: [ 'redisCache' ]
+    dnsZoneName: 'privatelink.redis.azure.net'
+    groupIds: [ 'redisEnterprise' ]
   }
 }
 
 resource diagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = if (diagnosticSettings != null && !empty(logAnalyticsWorkspaceId)) {
   name: '${name}-diagnostics'
-  scope: cache
+  scope: database
   properties: {
     workspaceId: logAnalyticsWorkspaceId
-    logs: map([ 'ConnectedClientList' ], (category) => {
+    logs: map([ 'ConnectionEvents' ], (category) => {
       category: category
       enabled: diagnosticSettings!.enableLogs
     })
@@ -150,4 +129,6 @@ resource diagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' 
   }
 }
 
-output name string = cache.name
+output name string = cluster.name
+output hostName string = cluster.properties.hostName
+output port int = database.properties.port

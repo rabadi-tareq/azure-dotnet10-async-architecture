@@ -28,7 +28,7 @@ param privateDnsZones array = [
   'privatelink.azurecr.io'
   'privatelink.azurewebsites.net'
   'privatelink.blob.${environment().suffixes.storage}'
-  'privatelink.redis.cache.windows.net'
+  'privatelink.redis.azure.net'
   'privatelink.servicebus.windows.net'
   'privatelink.vaultcore.azure.net'
 ]

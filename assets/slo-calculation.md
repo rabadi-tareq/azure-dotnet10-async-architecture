@@ -14,7 +14,7 @@ With a development environment, network isolation is not used and regionally red
 | Azure App Service        | 99.950%   |
 | Azure Container Apps     | 99.950%   |
 | Azure Container Registry | 99.900%   |
-| Azure Cache for Redis    | 99.900%   |
+| Azure Managed Redis      | 99.900%   |
 | Azure SQL                | 99.995%   |
 | Azure Storage            | 99.900%   |
 | Azure Key Vault          | 99.990%   |
@@ -51,7 +51,7 @@ When operating in production, network isolation is used and application resource
 | - Private Link        | 99.990%   |
 | Azure Container App   | 99.950%   |
 | - Private Link        | 99.990%   |
-| Azure Cache for Redis | 99.900%   |
+| Azure Managed Redis | 99.900%   |
 | - Private Link        | 99.990%   |
 | Azure SQL             | 99.995%   |
 | - Private Link        | 99.990%   |
