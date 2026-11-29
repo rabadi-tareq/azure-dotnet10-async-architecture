@@ -1,4 +1,4 @@
-﻿// Copyright (c) Microsoft Corporation. All Rights Reserved.
+// Copyright (c) Microsoft Corporation. All Rights Reserved.
 // Licensed under the MIT License.
 
 using Microsoft.FeatureManagement;
@@ -17,9 +17,7 @@ public class FeatureDependentTicketRenderingServiceFactoryTests
         featureManager.IsEnabledAsync("DistributedTicketRendering").Returns(distributedTicketRenderingEnabled);
 
         var serviceCollection = new ServiceCollection();
-        var options = Substitute.For<IOptions<MessageBusOptions>>();
-        options.Value.Returns(new MessageBusOptions { RenderRequestQueueName = "test-queue" });
-        serviceCollection.AddSingleton(new DistributedTicketRenderingService(null!, Substitute.For<IMessageBus>(), options, null!));
+        serviceCollection.AddSingleton(new DistributedTicketRenderingService(null!, null!));
         serviceCollection.AddSingleton(new LocalTicketRenderingService(null!, null!, null!));
         var serviceProvider = serviceCollection.BuildServiceProvider();
 

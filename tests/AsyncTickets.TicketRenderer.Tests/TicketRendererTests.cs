@@ -8,7 +8,7 @@ namespace AsyncTickets.TicketRenderer.Tests;
 public class TicketRendererTests
 {
     [Fact]
-    public async Task RenderTicketAsync_ShouldReturnNullWhenTicketIsInvalid()
+    public async Task RenderTicketAsync_ThrowsPermanentFailureWhenTicketIsInvalid()
     {
         // Arrange
         var requests = new[]
@@ -26,23 +26,21 @@ public class TicketRendererTests
         // Assert
         foreach (var result in results)
         {
-            Assert.Null(await result);
+            await Assert.ThrowsAsync<PermanentMessageFailureException>(() => result);
         }
     }
 
-    [InlineData("TicketImagePath", true, "TicketImagePath")]
-    [InlineData("TicketImagePath", false, null)]
-    [InlineData(null, true, "ticket-0.png")]
-    [InlineData(null, false, null)]
+    [InlineData("TicketImagePath", "TicketImagePath")]
+    [InlineData(null, "ticket-0.png")]
     [Theory]
-    public async Task RenderTicketAsync_ReturnsExpectedPath(string requestPathName, bool storeImageAsyncResult, string expectedReturn)
+    public async Task RenderTicketAsync_ReturnsExpectedPath(string requestPathName, string expectedReturn)
     {
         // Arrange
         var ticket = new Ticket { Id = 0, User = new User(), Customer = new Customer { Email = "a@test.com" }, Concert = GetConcert() };
         var request = new TicketRenderRequestMessage(Guid.NewGuid(), ticket, requestPathName, new DateTime());
         var barcodeGenerator = Substitute.For<IBarcodeGenerator>();
         var imageStorage = Substitute.For<IImageStorage>();
-        imageStorage.StoreImageAsync(Arg.Any<Stream>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(storeImageAsyncResult));
+        imageStorage.StoreImageAsync(Arg.Any<Stream>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(true));
         var ticketRenderer = new Renderer(Substitute.For<ILogger<Renderer>>(), imageStorage, barcodeGenerator);
 
         // Act
@@ -51,6 +49,22 @@ public class TicketRendererTests
         // Assert
         Assert.Equal(expectedReturn, result);
         barcodeGenerator.Received(1).GenerateBarcode(ticket);
+    }
+
+    [InlineData("TicketImagePath")]
+    [InlineData(null)]
+    [Theory]
+    public async Task RenderTicketAsync_ThrowsWhenStoringImageFails(string requestPathName)
+    {
+        // Arrange
+        var ticket = new Ticket { Id = 0, User = new User(), Customer = new Customer { Email = "a@test.com" }, Concert = GetConcert() };
+        var request = new TicketRenderRequestMessage(Guid.NewGuid(), ticket, requestPathName, new DateTime());
+        var imageStorage = Substitute.For<IImageStorage>();
+        imageStorage.StoreImageAsync(Arg.Any<Stream>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(false));
+        var ticketRenderer = new Renderer(Substitute.For<ILogger<Renderer>>(), imageStorage, Substitute.For<IBarcodeGenerator>());
+
+        // Act & Assert
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ticketRenderer.RenderTicketAsync(request, CancellationToken.None));
     }
 
     [Fact]

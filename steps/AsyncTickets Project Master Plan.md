@@ -61,9 +61,9 @@
 3. **Runtime Strangler-Fig Toggle (`API` → `App Configuration`):** When a ticket image is requested, the API checks a feature flag (`Microsoft.FeatureManagement` / `DistributedTicketRendering`) loaded from **Azure App Configuration**:
    * **Flag Off (legacy path):** Renders the ticket image synchronously in-process inside the API.
    * **Flag On (modernized path):** Returns placeholder data immediately to the UI and offloads rendering asynchronously.
-4. **Async Decoupling (`API` → `Service Bus Request Queue`):** The API publishes a render-request message (carrying the `traceparent` header for distributed tracing) to the **Azure Service Bus** request queue.
+4. **Async Decoupling (`API` → `Service Bus Request Queue`):** The API saves the ticket and a transactional outbox row in one database transaction; a background relay then publishes the render-request message (carrying the `traceparent` header for distributed tracing, and a stable `MessageId`) to the **Azure Service Bus** request queue. This closes the database-write plus queue-publish dual-write gap (Item 4).
 5. **Event-Driven Scaling & Execution (`Service Bus` → `Container Apps` → `Blob Storage`):** **Azure Container Apps** monitors the request queue depth via KEDA (not 1-to-1 per message; a single replica pulls continuously and KEDA scales out when queue depth exceeds the configured `messageCount` threshold up to `maxReplicas`), pulls the image from **ACR**, renders the ticket image with `SkiaSharp`, and uploads the binary to **Azure Blob Storage**.
-6. **Async Completion (`Container Apps` → `Service Bus Response Queue` → `API`):** The worker sends a completion message to the **Service Bus** response queue so the API/database reflects that the rendered ticket image is ready in Blob Storage.
+6. **Async Completion (`Container Apps` → `Service Bus Response Queue` → `API`):** The worker sends a completion message to the **Service Bus** response queue so the API/database reflects that the rendered ticket image is ready in Blob Storage. The completion is published only after the blob upload finishes, reuses the request MessageId, and consumers are idempotent (at-least-once delivery, Item 4). The completion is published only after the blob upload finishes, reuses the request's `MessageId`, and consumers are idempotent (at-least-once delivery, Item 4).
 7. **Observability & Secrets (`Application Insights` + `Key Vault`):** Every hop emits correlated telemetry to **Application Insights** (or the local Aspire Dashboard) so HTTP request, queue wait time, and Container App render appear as a single distributed trace. Residual secrets are pulled from **Key Vault** via Managed Identity.
 
 ---
@@ -114,26 +114,32 @@ Scope is intentionally minimal: the goal is to understand the Azure security and
 
 ### Item 4: Service Bus & Runtime Reliability Hardening
 
-**Status: NOT STARTED**
+**Status: COMPLETE** (all four emulator tests pass against the local Service Bus emulator; unit and integration tests pass; see `steps/item4-handoff.md` and `steps/item4-review-notes.md`)
 
 **Azure session:** Not needed. Local emulator tests only.
 
-**Done when:** each of the six failure modes has a passing local test or a documented, repeatable local procedure.
+**Done when:** each of the six failure modes has the code gap fixed and a passing local test (in-memory for logic, Service Bus emulator for broker behavior), plus the three additions below are done.
 
-Goal: understand and guard against application-level failure modes in the async ticket-rendering pipeline. Infrastructure-level concerns (queue configuration, platform retries, operational tooling) are out of scope. Every failure mode must be reproducible and testable locally with the Service Bus emulator and Azurite, with no Azure deployment required.
+**Added scope (decided):** (a) transactional outbox for the API dual write (database write plus queue publish); (b) minimal dead-letter reader and resubmit path; (c) verify `traceparent` propagation across API, queue and renderer, and fix if broken. Explicit message settlement (complete, abandon, dead-letter with reason) replaces implicit auto-complete.
+
+Infrastructure-level concerns (platform retries, alerting, Azure-side queue configuration) are out of scope; the only operational tooling added is the minimal dead-letter reader and resubmit.
 
 Failure modes to cover (each with a local test or repeatable local procedure):
 
 * **Poison message (undeserializable body):** already dead-lettered; keep the existing test passing.
 * **Render throws on a valid message:** message is retried and dead-lettered after `MaxDeliveryCount`; the failure is logged with the `MessageId`.
 * **Lock expires mid-render:** the handler tolerates redelivery of a message that is still being processed.
-* **Duplicate delivery:** the renderer is idempotent, using `MessageId` to avoid repeating work or sending a second completion message.
+* **Duplicate delivery:** duplicates are tolerated, not prevented. The completion message reuses the request `MessageId`, rendering overwrites the same blob, and the API sets the same image name, so a redelivery has the same end result (at-least-once plus idempotent consumers; no dedupe store).
 * **Partial blob upload:** the blob is fully written before the message is completed, so no corrupt or partial image is ever visible to the API.
 * **Completion message fails to send after a successful render:** retried safely without re-rendering incorrectly.
 
 Keep the local profile working.
 
-### Item 5: Async Scale-Out Verification
+**Outcome:** all six failure modes are fixed and tested; the outbox, relay, dead-letter reader and trace check are done. Explanations: `steps/item4-conceptual-summary.md`.
+
+**Open gaps (accepted, not scheduled):** no outbox cleanup of processed rows; no max-attempts rule for a permanently failing outbox row (it blocks the relay batch); no alerting on dead-letter depth; resubmit is not exposed through API or UI; the API completion handler has no error callback; the outbox table is created by raw SQL because the EF migrations are stale; nothing was verified in Azure.
+
+### Item 5
 
 **Status: NOT STARTED**
 

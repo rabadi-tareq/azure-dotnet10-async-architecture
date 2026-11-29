@@ -1,4 +1,4 @@
-﻿// Copyright (c) Microsoft Corporation. All Rights Reserved.
+// Copyright (c) Microsoft Corporation. All Rights Reserved.
 // Licensed under the MIT License.
 
 using Azure.Messaging.ServiceBus;
@@ -22,6 +22,22 @@ public class AzureServiceBusMessageSenderTests
 
         // Assert
         await sender.Received(1).SendMessageAsync(Arg.Is<ServiceBusMessage>(m => m.Body.ToObjectFromJson<TicketRenderCompleteMessage>((System.Text.Json.JsonSerializerOptions?)null).Equals(message)), ct);
+    }
+
+    [Fact]
+    public async Task PublishAsync_SetsServiceBusMessageIdFromMessage()
+    {
+        // Arrange
+        var logger = Substitute.For<ILogger<AzureServiceBusMessageSender<TicketRenderCompleteMessage>>>();
+        var sender = Substitute.For<ServiceBusSender>();
+        var message = new TicketRenderCompleteMessage(Guid.NewGuid(), 11, "TicketImagePath", new DateTime());
+        var messageSender = new AzureServiceBusMessageSender<TicketRenderCompleteMessage>(logger, sender);
+
+        // Act
+        await messageSender.PublishAsync(message, CancellationToken.None);
+
+        // Assert
+        await sender.Received(1).SendMessageAsync(Arg.Is<ServiceBusMessage>(m => m.MessageId == message.MessageId.ToString()), Arg.Any<CancellationToken>());
     }
 
     [Fact]

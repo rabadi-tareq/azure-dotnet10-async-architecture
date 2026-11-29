@@ -1,4 +1,4 @@
-﻿// Copyright (c) Microsoft Corporation. All Rights Reserved.
+// Copyright (c) Microsoft Corporation. All Rights Reserved.
 // Licensed under the MIT License.
 
 using Azure.Messaging.ServiceBus;
@@ -12,6 +12,10 @@ namespace AsyncTickets.Messaging.ServiceBus;
 /// </summary>
 internal class AzureServiceBusMessageBus(ILoggerFactory loggerFactory, ServiceBusClient serviceBusClient) : IMessageBus
 {
+    // The queue lock (LockDuration) is short (1 minute by default); the processor keeps renewing it while a handler runs.
+    // Handlers that run longer than this lose the lock and the message is redelivered, so handlers must be idempotent.
+    internal static readonly TimeSpan MaxAutoLockRenewalDuration = TimeSpan.FromMinutes(10);
+
     // This class uses a logger factory so that it can generate the typed loggers
     // needed by the message senders and processors it creates.
     readonly ILogger<AzureServiceBusMessageBus> logger = loggerFactory.CreateLogger<AzureServiceBusMessageBus>();
@@ -36,15 +40,19 @@ internal class AzureServiceBusMessageBus(ILoggerFactory loggerFactory, ServiceBu
         // Create a processor for the given queue that will process incoming messages
         var processor = serviceBusClient.CreateProcessor(path, new ServiceBusProcessorOptions
         {
-            // Allow the messages to be auto-completed if processing finishes without failure
-            AutoCompleteMessages = true,
+            // Settlement is explicit: the processor completes, abandons or dead-letters each message itself,
+            // so that "no exception" is never silently treated as success for a message that was not handled.
+            AutoCompleteMessages = false,
 
             // PeekLock mode provides reliability in that unsettled messages will be redelivered on failure
             ReceiveMode = ServiceBusReceiveMode.PeekLock,
 
             // Containerized processors can scale at the container level and need not scale via the processor options
             MaxConcurrentCalls = 1,
-            PrefetchCount = 0
+            PrefetchCount = 0,
+
+            // Set explicitly rather than relying on the SDK default.
+            MaxAutoLockRenewalDuration = MaxAutoLockRenewalDuration
         });
 
         // Called for each message received by the processor
@@ -52,17 +60,38 @@ internal class AzureServiceBusMessageBus(ILoggerFactory loggerFactory, ServiceBu
         {
             logger.LogInformation("Processing message {MessageId} from {ServiceBusNamespace}/{Path}", args.Message.MessageId, args.FullyQualifiedNamespace, args.EntityPath);
 
-            // Unhandled exceptions in the handler will be caught by the processor and result in abandoning and dead-lettering the message
+            // Success completes the message. Invalid or permanently failing messages are dead-lettered immediately.
+            // Any other failure abandons the message so it is redelivered; the broker dead-letters it after MaxDeliveryCount.
             try
             {
-                var message = args.Message.Body.ToObjectFromJson<T>();
-                await messageHandler(message, args.CancellationToken);
-                logger.LogInformation("Successfully processed message {MessageId} from {ServiceBusNamespace}/{Path}", args.Message.MessageId, args.FullyQualifiedNamespace, args.EntityPath);
+                try
+                {
+                    var message = args.Message.Body.ToObjectFromJson<T>();
+                    await messageHandler(message, args.CancellationToken);
+                    await args.CompleteMessageAsync(args.Message, args.CancellationToken);
+                    logger.LogInformation("Successfully processed message {MessageId} from {ServiceBusNamespace}/{Path}", args.Message.MessageId, args.FullyQualifiedNamespace, args.EntityPath);
+                }
+                catch (JsonException)
+                {
+                    logger.LogError("Invalid message body for message {MessageId}; could not be deserialized to {Type}", args.Message.MessageId, typeof(T));
+                    await args.DeadLetterMessageAsync(args.Message, $"Invalid message body; could not be deserialized to {typeof(T)}", cancellationToken: args.CancellationToken);
+                }
+                catch (PermanentMessageFailureException ex)
+                {
+                    logger.LogError(ex, "Message {MessageId} failed permanently and will be dead-lettered", args.Message.MessageId);
+                    await args.DeadLetterMessageAsync(args.Message, "Permanent processing failure", ex.Message, args.CancellationToken);
+                }
+                catch (Exception ex) when (ex is not ServiceBusException { Reason: ServiceBusFailureReason.MessageLockLost })
+                {
+                    logger.LogError(ex, "Failed to process message {MessageId} (delivery {DeliveryCount}); abandoning for redelivery", args.Message.MessageId, args.Message.DeliveryCount);
+                    await args.AbandonMessageAsync(args.Message, cancellationToken: args.CancellationToken);
+                }
             }
-            catch (JsonException)
+            catch (ServiceBusException ex) when (ex.Reason == ServiceBusFailureReason.MessageLockLost)
             {
-                logger.LogError("Invalid message body; could not be deserialized to {Type}", typeof(T));
-                await args.DeadLetterMessageAsync(args.Message, $"Invalid message body; could not be deserialized to {typeof(T)}", cancellationToken: args.CancellationToken);
+                // The lock expired (for example the handler outlived MaxAutoLockRenewalDuration), so the message can no longer
+                // be settled by this consumer. The broker redelivers it; the handler tolerates that because it is idempotent.
+                logger.LogWarning(ex, "Lock lost for message {MessageId} (delivery {DeliveryCount}); it will be redelivered", args.Message.MessageId, args.Message.DeliveryCount);
             }
         };
 

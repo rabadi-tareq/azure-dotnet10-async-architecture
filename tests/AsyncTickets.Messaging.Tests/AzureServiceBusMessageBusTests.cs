@@ -1,4 +1,4 @@
-﻿// Copyright (c) Microsoft Corporation. All Rights Reserved.
+// Copyright (c) Microsoft Corporation. All Rights Reserved.
 // Licensed under the MIT License.
 
 using Azure.Messaging.ServiceBus;
@@ -105,6 +105,73 @@ public class AzureServiceBusMessageBusTests
             Assert.Equal(0, errorHandlerCalled);
             Assert.Null(exceptionReceived);
         }
+    }
+
+    [Fact]
+    public async Task SubscribeAsync_CompletesMessageWhenHandlerSucceeds()
+    {
+        var (receiver, processor) = await SubscribeAsync((_, __) => Task.CompletedTask);
+        var message = CreateMessage("TestMessage");
+
+        await processor.SimulateMessageAsync(new ProcessMessageEventArgs(message, receiver, null, CancellationToken.None));
+
+        Assert.Collection(receiver.Completed, m => Assert.Equal(message, m));
+        Assert.Empty(receiver.Abandoned);
+        Assert.Empty(receiver.DeadLetters);
+    }
+
+    [Fact]
+    public async Task SubscribeAsync_ToleratesLostLockWhenCompleting()
+    {
+        var (receiver, processor) = await SubscribeAsync((_, __) => Task.CompletedTask);
+        receiver.CompleteException = new ServiceBusException("lock lost", ServiceBusFailureReason.MessageLockLost);
+        var message = CreateMessage("TestMessage");
+
+        // Must not throw, and must not try to abandon or dead-letter a message whose lock is gone.
+        await processor.SimulateMessageAsync(new ProcessMessageEventArgs(message, receiver, null, CancellationToken.None));
+
+        Assert.Empty(receiver.Completed);
+        Assert.Empty(receiver.Abandoned);
+        Assert.Empty(receiver.DeadLetters);
+    }
+
+    [Fact]
+    public async Task SubscribeAsync_AbandonsMessageWhenHandlerThrows()
+    {
+        var (receiver, processor) = await SubscribeAsync((_, __) => throw new InvalidOperationException("render failed"));
+        var message = CreateMessage("TestMessage");
+
+        await processor.SimulateMessageAsync(new ProcessMessageEventArgs(message, receiver, null, CancellationToken.None));
+
+        Assert.Collection(receiver.Abandoned, m => Assert.Equal(message, m));
+        Assert.Empty(receiver.Completed);
+        Assert.Empty(receiver.DeadLetters);
+    }
+
+    [Fact]
+    public async Task SubscribeAsync_DeadLettersMessageOnPermanentFailure()
+    {
+        var (receiver, processor) = await SubscribeAsync((_, __) => throw new PermanentMessageFailureException("bad ticket"));
+        var message = CreateMessage("TestMessage");
+
+        await processor.SimulateMessageAsync(new ProcessMessageEventArgs(message, receiver, null, CancellationToken.None));
+
+        Assert.Collection(receiver.DeadLetters, m => Assert.Equal(message, m));
+        Assert.Empty(receiver.Completed);
+        Assert.Empty(receiver.Abandoned);
+    }
+
+    private static async Task<(TestServiceBusReceiver Receiver, TestServiceBusProcessor Processor)> SubscribeAsync(Func<string, CancellationToken, Task> handler)
+    {
+        var receiver = new TestServiceBusReceiver();
+        var processor = new TestServiceBusProcessor(receiver);
+        var serviceBusClient = Substitute.For<ServiceBusClient>();
+        serviceBusClient.CreateProcessor("TestPath", Arg.Any<ServiceBusProcessorOptions>()).Returns(processor);
+        var messageBus = new AzureServiceBusMessageBus(Substitute.For<ILoggerFactory>(), serviceBusClient);
+
+        await messageBus.SubscribeAsync<string>(handler, null, "TestPath", CancellationToken.None);
+
+        return (receiver, processor);
     }
 
     public static ServiceBusReceivedMessage CreateMessage<T>(T body) =>

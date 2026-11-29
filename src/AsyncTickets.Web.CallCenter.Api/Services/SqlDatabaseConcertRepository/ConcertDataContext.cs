@@ -1,4 +1,4 @@
-﻿// Copyright (c) Microsoft Corporation. All Rights Reserved.
+// Copyright (c) Microsoft Corporation. All Rights Reserved.
 // Licensed under the MIT License.
 
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +14,8 @@ namespace AsyncTickets.Web.Api.Services.SqlDatabaseConcertRepository
         public DbSet<Ticket> Tickets => Set<Ticket>();
 
         public DbSet<TicketNumber> TicketNumbers => Set<TicketNumber>();
+
+        public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
         public ConcertDataContext(DbContextOptions<ConcertDataContext> options) : base(options)
         {
@@ -31,11 +33,35 @@ namespace AsyncTickets.Web.Api.Services.SqlDatabaseConcertRepository
             modelBuilder.Entity<TicketNumber>()
                 .HasIndex(tn => new { tn.Number, tn.ConcertId })
                 .IsUnique();
+            modelBuilder.Entity<OutboxMessage>(e =>
+            {
+                e.Property(o => o.LastError).HasMaxLength(1000);
+                e.HasIndex(o => o.ProcessedUtc);
+                e.HasOne(o => o.Ticket).WithMany().HasForeignKey(o => o.TicketId);
+            });
         }
 
         public void Initialize()
         {
             this.Database.EnsureCreated();
+
+            if (this.Database.IsSqlServer())
+            {
+                // EnsureCreated does nothing for an existing database, so add the outbox table if missing.
+                this.Database.ExecuteSqlRaw(@"IF OBJECT_ID(N'[OutboxMessages]', N'U') IS NULL
+BEGIN
+    CREATE TABLE [OutboxMessages] (
+        [Id] uniqueidentifier NOT NULL PRIMARY KEY,
+        [TicketId] int NOT NULL CONSTRAINT [FK_OutboxMessages_Tickets_TicketId] FOREIGN KEY REFERENCES [Tickets]([Id]) ON DELETE CASCADE,
+        [CreatedUtc] datetime2 NOT NULL,
+        [ProcessedUtc] datetime2 NULL,
+        [Attempts] int NOT NULL,
+        [LastError] nvarchar(1000) NULL
+    );
+    CREATE INDEX [IX_OutboxMessages_ProcessedUtc] ON [OutboxMessages] ([ProcessedUtc]);
+    CREATE INDEX [IX_OutboxMessages_TicketId] ON [OutboxMessages] ([TicketId]);
+END");
+            }
 
             if (this.Concerts.Any())
             {

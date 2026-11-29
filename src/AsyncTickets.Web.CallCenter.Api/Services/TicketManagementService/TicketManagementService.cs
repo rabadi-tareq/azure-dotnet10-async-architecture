@@ -1,4 +1,4 @@
-﻿// Copyright (c) Microsoft Corporation. All Rights Reserved.
+// Copyright (c) Microsoft Corporation. All Rights Reserved.
 // Licensed under the MIT License.
 
 using Microsoft.EntityFrameworkCore;
@@ -64,9 +64,12 @@ namespace AsyncTickets.Web.Api.Services.TicketManagementService
                 newTickets.Add(newTicket);
             }
 
+            var unstaged = newTickets.Where(ticket => !ticketRenderingService.TryStageTicketImageRequest(ticket)).ToList();
+
+            // Tickets and their staged outbox rows are committed in one SaveChanges transaction.
             await database.SaveChangesAsync();
 
-            foreach (var ticket in newTickets)
+            foreach (var ticket in unstaged)
             {
                 await ticketRenderingService.CreateTicketImageAsync(ticket.Id);
             }

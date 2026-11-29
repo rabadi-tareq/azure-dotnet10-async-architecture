@@ -1,4 +1,4 @@
-﻿{
+{
     "UserConfig":  {
                        "Logging":  {
                                        "Type":  "File"
@@ -28,6 +28,17 @@
                                                                                     "DeadLetteringOnMessageExpiration":  false
                                                                                 },
                                                                  "Name":  "ticket-render-completions"
+                                                             },
+                                                             {
+                                                                 "Properties":  {
+                                                                                    "DefaultMessageTimeToLive":  "PT1H",
+                                                                                    "LockDuration":  "PT10S",
+                                                                                    "RequiresDuplicateDetection":  false,
+                                                                                    "RequiresSession":  false,
+                                                                                    "MaxDeliveryCount":  3,
+                                                                                    "DeadLetteringOnMessageExpiration":  false
+                                                                                },
+                                                                 "Name":  "reliability-test"
                                                              }
                                                          ]
                                           }

@@ -26,6 +26,7 @@ public static class AzureServiceBusMessageBusExtensions
         services.AddMessageBusOptions(configSectionPath);
 
         services.AddSingleton<IMessageBus, AzureServiceBusMessageBus>();
+        services.AddSingleton<DeadLetterQueueManager>();
 
         // ServiceBusClient is thread-safe and can be reused for the lifetime of the application.
         services.AddSingleton(sp =>

@@ -103,6 +103,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<LocalTicketRenderingService>();
             services.AddScoped<DistributedTicketRenderingService>();
             services.AddHostedService<TicketRenderCompleteMessageHandler>();
+            services.AddHostedService<TicketRenderOutboxRelay>();
         }
     }
 

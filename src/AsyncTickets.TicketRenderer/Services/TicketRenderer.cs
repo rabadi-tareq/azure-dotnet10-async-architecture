@@ -1,6 +1,7 @@
-﻿// Copyright (c) Microsoft Corporation. All Rights Reserved.
+// Copyright (c) Microsoft Corporation. All Rights Reserved.
 // Licensed under the MIT License.
 
+using AsyncTickets.Messaging;
 using AsyncTickets.Messaging.Messages;
 using SkiaSharp;
 
@@ -16,30 +17,27 @@ namespace AsyncTickets.TicketRenderer.Services
 
         private static readonly Dictionary<string, SKTypeface> Typefaces = GetFonts();
 
-        public async Task<string?> RenderTicketAsync(TicketRenderRequestMessage request, CancellationToken cancellationToken)
+        public async Task<string> RenderTicketAsync(TicketRenderRequestMessage request, CancellationToken cancellationToken)
         {
             logger.LogInformation("Rendering ticket {ticket} for message {message}", request.Ticket?.Id.ToString() ?? "<null>", request.MessageId);
 
             // Error checking to ensure that we have all the necessary information to render the ticket.
+            // These failures are permanent: redelivering the same message cannot fix them.
             if (request.Ticket == null)
             {
-                logger.LogWarning("Nothing to render for null ticket");
-                return null;
+                throw new PermanentMessageFailureException("Nothing to render for null ticket");
             }
             if (request.Ticket.Concert == null)
             {
-                logger.LogWarning("Cannot find the concert related to this ticket");
-                return null;
+                throw new PermanentMessageFailureException("Cannot find the concert related to this ticket");
             }
             if (request.Ticket.User == null)
             {
-                logger.LogWarning("Cannot find the user related to this ticket");
-                return null;
+                throw new PermanentMessageFailureException("Cannot find the user related to this ticket");
             }
             if (request.Ticket.Customer == null)
             {
-                logger.LogWarning("Cannot find the customer related to this ticket");
-                return null;
+                throw new PermanentMessageFailureException("Cannot find the customer related to this ticket");
             }
 
             // Generate Skia assets for creating the image.
@@ -84,15 +82,14 @@ namespace AsyncTickets.TicketRenderer.Services
                 ? string.Format(TicketNameFormatString, request.Ticket.Id)
                 : request.OutputPath;
 
-            if (await imageStorage.StoreImageAsync(data.AsStream(), outputPath, cancellationToken))
+            if (!await imageStorage.StoreImageAsync(data.AsStream(), outputPath, cancellationToken))
             {
-                return outputPath;
-            }
-            else
-            {
+                // Storage failures are treated as transient: throwing lets the message be redelivered.
                 logger.LogError("Failed to store image for ticket {TicketId}", request.Ticket.Id);
-                return null;
+                throw new InvalidOperationException($"Failed to store image for ticket {request.Ticket.Id}.");
             }
+
+            return outputPath;
         }
 
         // Helper method to load fonts from embedded resources.

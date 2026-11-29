@@ -9,4 +9,13 @@
 ## Decision-Making Guidelines
 - Make small design decisions autonomously and go with the recommended option; only ask the user if a choice would break a hard rule in the master plan (e.g., breaks the local Docker profile or causes significant Azure cost).
 - Keep communication minimal to save context.
+- Do not worry about git commits, branches, or merges; the user handles all git operations. Do not remind the user to commit.
 - Don't run long-running scripts (e.g., local\start-local.ps1) or read their background terminal output yourself; ask the user to run them and report any problems, to save context tokens.
+
+## File Creation & Markdown Reliability Rules
+
+When creating or modifying Markdown (`.md`) files or files outside standard `.csproj` projects (such as `.github/` or `docs/`):
+
+1. **Always verify disk persistence:** Immediately after using a file-editing tool, run a terminal command (`Test-Path <filepath>` and `Get-Item <filepath> | Select-Object Name, Length`) to confirm the file exists on disk and is non-empty.
+2. **Fallback to PowerShell on failure:** If the file does not exist on disk or has a length of `0`, do not retry the standard file-editing tool. Instead, write the content directly to disk using PowerShell (`Set-Content -Path "<filepath>" -Encoding utf8 -Value @' ... '@`) and verify again.
+3. **Avoid nested fence truncation:** When writing Markdown containing code blocks, use four backticks (` ```` `) for outer wrappers or write via a PowerShell here-string (`@' ... '@`) so triple-backtick fences do not prematurely close the payload.

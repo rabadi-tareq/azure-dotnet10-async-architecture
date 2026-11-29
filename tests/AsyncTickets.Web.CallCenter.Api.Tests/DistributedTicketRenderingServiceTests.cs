@@ -1,50 +1,39 @@
-﻿// Copyright (c) Microsoft Corporation. All Rights Reserved.
+// Copyright (c) Microsoft Corporation. All Rights Reserved.
 // Licensed under the MIT License.
+
+using Microsoft.EntityFrameworkCore;
+using AsyncTickets.Web.Api.Services.SqlDatabaseConcertRepository;
 
 namespace AsyncTickets.Web.CallCenter.Api.Tests;
 
 public class DistributedTicketRenderingServiceTests
 {
     [Fact]
-    public async Task DistributedTicketRenderingService_NullRenderRequestName_ThrowsArgumentNullException()
+    public async Task CreateTicketImageAsync_WritesOutboxRow()
     {
-        // Arrange
         var database = await TestHelpers.CreateTestDatabaseAsync();
-        var messageBus = Substitute.For<IMessageBus>();
         var logger = Substitute.For<ILogger<DistributedTicketRenderingService>>();
-        var options = Substitute.For<IOptions<MessageBusOptions>>();
-        options.Value.Returns(new MessageBusOptions { RenderRequestQueueName = null });
+        var service = new DistributedTicketRenderingService(database, logger);
 
-        // Act
-        var exception = Assert.Throws<ArgumentNullException>(() => new DistributedTicketRenderingService(database, messageBus, options, logger));
+        await service.CreateTicketImageAsync(11);
 
-        // Assert
-        Assert.Equal("options.RenderRequestQueueName", exception.ParamName);
+        var row = Assert.Single(database.OutboxMessages);
+        Assert.Equal(11, row.TicketId);
+        Assert.Null(row.ProcessedUtc);
     }
 
-    [InlineData(true)]
-    [InlineData(false)]
-    [Theory]
-    public async Task CreateTicketImageAsync_PublishesMessageIfTicketIsValid(bool validTicket)
+    [Fact]
+    public async Task TryStageTicketImageRequest_DoesNotSaveUntilCallerSaves()
     {
-        // Arrange
-        var messageSender = Substitute.For<IMessageSender<TicketRenderRequestMessage>>();
-        var messageBus = Substitute.For<IMessageBus>();
-        messageBus.CreateMessageSender<TicketRenderRequestMessage>(Arg.Any<string>()).Returns(messageSender);
-
         var database = await TestHelpers.CreateTestDatabaseAsync();
-
         var logger = Substitute.For<ILogger<DistributedTicketRenderingService>>();
+        ITicketRenderingService service = new DistributedTicketRenderingService(database, logger);
+        var ticket = database.Tickets.First(t => t.Id == 11);
 
-        var options = Substitute.For<IOptions<MessageBusOptions>>();
-        options.Value.Returns(new MessageBusOptions { RenderRequestQueueName = "RenderRequestQueueName" });
+        Assert.True(service.TryStageTicketImageRequest(ticket));
+        Assert.Empty(await database.OutboxMessages.AsNoTracking().ToListAsync());
 
-        var service = new DistributedTicketRenderingService(database, messageBus, options, logger);
-
-        // Act
-        await service.CreateTicketImageAsync(validTicket ? 11 : 5);
-
-        // Assert
-        await messageSender.Received(validTicket ? 1 : 0).PublishAsync(Arg.Is<TicketRenderRequestMessage>(e => e.Ticket.Id == 11), Arg.Any<CancellationToken>());
+        await database.SaveChangesAsync();
+        Assert.Single(await database.OutboxMessages.AsNoTracking().ToListAsync());
     }
 }

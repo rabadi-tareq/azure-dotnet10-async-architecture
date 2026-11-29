@@ -1,7 +1,8 @@
-﻿// Copyright (c) Microsoft Corporation. All Rights Reserved.
+// Copyright (c) Microsoft Corporation. All Rights Reserved.
 // Licensed under the MIT License.
 
 using Azure.Messaging.ServiceBus;
+using AsyncTickets.Messaging.Messages;
 using Microsoft.Extensions.Logging;
 
 namespace AsyncTickets.Messaging.ServiceBus;
@@ -17,6 +18,13 @@ internal sealed class AzureServiceBusMessageSender<T>(ILogger<AzureServiceBusMes
 
         // Automatically serialize the message body to JSON using System.Text.Json
         var sbMessage = new ServiceBusMessage(new BinaryData(message));
+
+        // Use the message's own identifier as the Service Bus MessageId so it is traceable end to end.
+        if (message is IIdentifiedMessage identified)
+        {
+            sbMessage.MessageId = identified.MessageId.ToString();
+        }
+
         await sender.SendMessageAsync(sbMessage, cancellationToken);
     }
 

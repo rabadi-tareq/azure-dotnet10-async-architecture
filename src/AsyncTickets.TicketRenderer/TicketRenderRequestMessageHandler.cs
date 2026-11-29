@@ -1,4 +1,4 @@
-﻿// Copyright (c) Microsoft Corporation. All Rights Reserved.
+// Copyright (c) Microsoft Corporation. All Rights Reserved.
 // Licensed under the MIT License.
 
 using Microsoft.Extensions.Options;
@@ -44,9 +44,10 @@ internal sealed class TicketRenderRequestMessageHandler(
                 var outputPath = await ticketRenderer.RenderTicketAsync(request, cancellationToken);
 
                 // If a queue/topic name was specified, publish a message indicating that the ticket was rendered.
-                if (outputPath is not null && sender is not null)
+                if (sender is not null)
                 {
-                    await sender.PublishAsync(new TicketRenderCompleteMessage(Guid.NewGuid(), request.Ticket.Id, outputPath, DateTime.Now), cancellationToken);
+                    // The completion message reuses the request's id, so a redelivered request produces an identical completion message.
+                    await sender.PublishAsync(new TicketRenderCompleteMessage(request.MessageId, request.Ticket.Id, outputPath, DateTime.UtcNow), cancellationToken);
                 }
             },
             null, // Error handling callback
