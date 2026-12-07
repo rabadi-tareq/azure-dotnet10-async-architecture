@@ -35,6 +35,11 @@ public static class ServiceCollectionExtensions
 
         if (configuration.GetValue<bool>("App:UseLocalEmulators"))
         {
+            if (!string.Equals(configuration["ASPNETCORE_ENVIRONMENT"], "Development", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("App:UseLocalEmulators bypasses authentication and is only allowed in the Development environment.");
+            }
+
             // Local emulator mode: no Microsoft Entra ID tenant is needed.
             services.AddAuthentication(LocalDevAuthenticationHandler.SchemeName)
                 .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, LocalDevAuthenticationHandler>(LocalDevAuthenticationHandler.SchemeName, _ => { });
@@ -182,7 +187,8 @@ public static class ServiceCollectionExtensions
         // https://learn.microsoft.com/azure/storage/blobs/storage-blob-client-management#manage-client-objects
         // https://devblogs.microsoft.com/azure-sdk/lifetime-management-and-thread-safety-guarantees-of-azure-sdk-net-clients/
         var storageConnectionString = configuration["App:StorageAccount:ConnectionString"];
-        if (!string.IsNullOrWhiteSpace(storageConnectionString))
+        if (!string.IsNullOrWhiteSpace(storageConnectionString)
+            && string.IsNullOrWhiteSpace(configuration["App:StorageAccount:Uri"]))
         {
             services.AddSingleton<ITicketImageService, TicketImageService>();
             services.AddSingleton(_ => new BlobServiceClient(storageConnectionString));

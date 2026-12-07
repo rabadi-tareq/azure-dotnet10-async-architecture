@@ -11,6 +11,7 @@ using AsyncTickets.Web.CallCenter.Api.Infrastructure;
 var builder = WebApplication.CreateBuilder(args);
 
 var hasAppConfigUri = !string.IsNullOrEmpty(builder.Configuration["App:AppConfig:Uri"]);
+var azureCredential = new DefaultAzureCredential(new DefaultAzureCredentialOptions { ManagedIdentityClientId = builder.Configuration["AZURE_CLIENT_ID"] });
 var hasRequiredConfigSettings = hasAppConfigUri || builder.Configuration.GetValue<bool>("App:UseLocalEmulators");
 
 if (hasAppConfigUri)
@@ -18,13 +19,13 @@ if (hasAppConfigUri)
     builder.Configuration.AddAzureAppConfiguration(options =>
     {
         options
-            .Connect(new Uri(builder.Configuration["App:AppConfig:Uri"]), new DefaultAzureCredential())
+            .Connect(new Uri(builder.Configuration["App:AppConfig:Uri"]), azureCredential)
             .UseFeatureFlags() // Feature flags will be loaded and, by default, refreshed every 30 seconds
             .ConfigureKeyVault(kv =>
             {
                 // Some of the values coming from Azure App Configuration are stored Key Vault, use
                 // the managed identity of this host for the authentication.
-                kv.SetCredential(new DefaultAzureCredential());
+                kv.SetCredential(azureCredential);
             });
     });
 }
@@ -85,7 +86,10 @@ if (hasRequiredConfigSettings)
         app.UseHsts();
     }
 
-    app.UseIntermittentErrorRequestMiddleware();
+    if (app.Environment.IsDevelopment())
+    {
+        app.UseIntermittentErrorRequestMiddleware();
+    }
 
     app.UseHttpsRedirection();
 

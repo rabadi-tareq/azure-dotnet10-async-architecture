@@ -6,7 +6,7 @@ using Microsoft.IdentityModel.Logging;
 using AsyncTickets.Web.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
-var azureCredential = new DefaultAzureCredential();
+var azureCredential = new DefaultAzureCredential(new DefaultAzureCredentialOptions { ManagedIdentityClientId = builder.Configuration["AZURE_CLIENT_ID"] });
 
 var hasRequiredConfigSettings = !string.IsNullOrEmpty(builder.Configuration["App:AppConfig:Uri"])
     || builder.Configuration.GetValue<bool>("App:UseLocalEmulators");

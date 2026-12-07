@@ -49,22 +49,6 @@ builder.Services.AddHealthChecks()
     })
     .AddServiceBusQueueHealthCheck(builder.Configuration, azureCredentials);
 
-builder.Services.ConfigureHttpClientDefaults(httpConfiguration =>
-{
-    var resilienceOptions = builder.Configuration.GetSection("App:Resilience").Get<ResilienceOptions>()
-        ?? new ResilienceOptions();
-
-    // AddStandardResilienceHandler will apply standard rate limiting, retry, and circuit breaker
-    // policies to HTTP requests. The policies can be configured via the options parameter.
-    httpConfiguration.AddStandardResilienceHandler(options =>
-    {
-        options.Retry.MaxRetryAttempts = resilienceOptions.MaxRetries;
-        options.Retry.Delay = TimeSpan.FromSeconds(resilienceOptions.BaseDelaySecondsBetweenRetries);
-        options.Retry.MaxDelay = TimeSpan.FromSeconds(resilienceOptions.MaxDelaySeconds);
-        options.Retry.UseJitter = true;
-    });
-});
-
 var app = builder.Build();
 
 // Although this service receives requests via message bus,

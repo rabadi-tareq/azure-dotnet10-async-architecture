@@ -18,7 +18,11 @@ namespace AsyncTickets.Web.CallCenter.Api.Services.TicketManagementService
     internal sealed class TicketRenderOutboxRelay : BackgroundService
     {
         private const int BatchSize = 20;
+        internal const int MaxAttempts = 10;
+        private static readonly TimeSpan ProcessedRetention = TimeSpan.FromDays(7);
+        private static readonly TimeSpan CleanupInterval = TimeSpan.FromHours(1);
         private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
+        private DateTime lastCleanupUtc = DateTime.MinValue;
 
         private readonly IServiceProvider serviceProvider;
         private readonly IOptions<MessageBusOptions> options;
@@ -59,6 +63,19 @@ namespace AsyncTickets.Web.CallCenter.Api.Services.TicketManagementService
                     {
                         continue;
                     }
+
+                    if (DateTime.UtcNow - lastCleanupUtc >= CleanupInterval)
+                    {
+                        lastCleanupUtc = DateTime.UtcNow;
+                        var cutoff = DateTime.UtcNow - ProcessedRetention;
+                        var removed = await database.OutboxMessages
+                            .Where(o => o.ProcessedUtc != null && o.ProcessedUtc < cutoff)
+                            .ExecuteDeleteAsync(stoppingToken);
+                        if (removed > 0)
+                        {
+                            logger.LogInformation("Removed {Count} processed outbox rows.", removed);
+                        }
+                    }
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
@@ -91,7 +108,7 @@ namespace AsyncTickets.Web.CallCenter.Api.Services.TicketManagementService
             CancellationToken cancellationToken)
         {
             var pending = await database.OutboxMessages
-                .Where(o => o.ProcessedUtc == null)
+                .Where(o => o.ProcessedUtc == null && o.Attempts < MaxAttempts)
                 .OrderBy(o => o.CreatedUtc)
                 .Take(BatchSize)
                 .ToListAsync(cancellationToken);
@@ -125,6 +142,10 @@ namespace AsyncTickets.Web.CallCenter.Api.Services.TicketManagementService
                     row.LastError = error.Length > 1000 ? error[..1000] : error;
                     await database.SaveChangesAsync(cancellationToken);
                     logger.LogWarning(ex, "Outbox message {OutboxId} publish failed (attempt {Attempts}).", row.Id, row.Attempts);
+                    if (row.Attempts >= MaxAttempts)
+                    {
+                        logger.LogError("Outbox message {OutboxId} reached {MaxAttempts} attempts and will no longer be retried.", row.Id, MaxAttempts);
+                    }
                     break;
                 }
 

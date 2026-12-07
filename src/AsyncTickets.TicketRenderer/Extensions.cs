@@ -86,13 +86,13 @@ internal static class Extensions
             var resilienceOptions = builder.Configuration.GetSection("App:Resilience").Get<ResilienceOptions>()
                 ?? new ResilienceOptions();
 
-            if (!string.IsNullOrWhiteSpace(storageOptions.ConnectionString))
+            if (!string.IsNullOrWhiteSpace(storageOptions.Uri))
             {
-                clientConfiguration.AddBlobServiceClient(storageOptions.ConnectionString);
+                clientConfiguration.AddBlobServiceClient(new Uri(storageOptions.Uri));
             }
             else
             {
-                clientConfiguration.AddBlobServiceClient(new Uri(storageOptions.Uri!));
+                clientConfiguration.AddBlobServiceClient(storageOptions.ConnectionString!);
             }
 
             // ConfigureDefaults sets standard retry policies for all HTTP-based Azure clients.

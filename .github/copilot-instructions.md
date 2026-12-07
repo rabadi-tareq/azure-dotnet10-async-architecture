@@ -2,7 +2,7 @@
 
 ## Project Guidelines
 - When asking the user to run terminal commands, append `2>&1 | clip` so the output is copied to the clipboard, because the user can't manually copy terminal output. Ask for one command at a time.
-- Save markdown files the user asks to create (step notes, hand-offs) in the repo-root 'steps' folder.
+- Save markdown files the user asks to create (step notes, hand-offs) in the repo-root 'steps' folder. Save explanatory/analysis notes (e.g., load test comparison write-ups) in the repo 'docs' folder. The 'steps' folder is only for the general plan and milestones achieved for each item.
 - After editing non-Markdown files (e.g., .bicep, .json, .yml), verify the file size or a key line on disk. If the change is missing, write the file directly to disk from the terminal (for multi-line content, create a temp .txt file and splice it in), then delete the temp file.
 - For Bicep files and any deployment code, the goal is to run this solution in Azure. Delete only what is contradictory or made dead by our own changes. If something looks unused but might be needed later for the Azure deployment, leave it and flag it instead of deleting it.
 

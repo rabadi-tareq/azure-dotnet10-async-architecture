@@ -116,13 +116,17 @@ public static class ServiceCollectionExtensions
         })
         .AddResilienceHandler("api-resilience", builder =>
         {
-            builder.AddRetry(new HttpRetryStrategyOptions
+            builder.AddTimeout(TimeSpan.FromSeconds(60));
+
+            var retryOptions = new HttpRetryStrategyOptions
             {
                 MaxRetryAttempts = 3,
                 Delay = TimeSpan.FromMilliseconds(500),
                 BackoffType = DelayBackoffType.Exponential,
                 UseJitter = true
-            });
+            };
+            retryOptions.DisableForUnsafeHttpMethods();
+            builder.AddRetry(retryOptions);
 
             builder.AddCircuitBreaker(new HttpCircuitBreakerStrategyOptions
             {
@@ -151,6 +155,11 @@ public static class ServiceCollectionExtensions
 
         if (configuration.GetValue<bool>("App:UseLocalEmulators"))
         {
+            if (!string.Equals(configuration["ASPNETCORE_ENVIRONMENT"], "Development", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("App:UseLocalEmulators bypasses authentication and is only allowed in the Development environment.");
+            }
+
             // Local emulator mode: no Microsoft Entra ID tenant is needed.
             services.AddAuthentication(LocalDevAuthenticationHandler.SchemeName)
                 .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, LocalDevAuthenticationHandler>(LocalDevAuthenticationHandler.SchemeName, _ => { });

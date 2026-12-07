@@ -1,4 +1,4 @@
-﻿// Copyright (c) Microsoft Corporation. All Rights Reserved.
+// Copyright (c) Microsoft Corporation. All Rights Reserved.
 // Licensed under the MIT License.
 
 using Azure.Identity;
@@ -102,11 +102,20 @@ namespace AsyncTickets.Web.Api.Services.TicketManagementService
         private async Task<string> SaveImageAsync(Ticket ticket, MemoryStream ticketImageBlob)
         {
             var storageUrl = configuration["App:StorageAccount:Uri"];
+            var storageConnectionString = configuration["App:StorageAccount:ConnectionString"];
             var storageContainer = configuration["App:StorageAccount:Container"];
             var blobName = BlobNameFormatString.Replace("{EntityId}", ticket.Id.ToString());
-            Uri blobUri = new($"{storageUrl}/{storageContainer}/{blobName}");
 
-            BlobClient blobClient = new(blobUri, new DefaultAzureCredential());
+            BlobClient blobClient;
+            if (!string.IsNullOrWhiteSpace(storageUrl))
+            {
+                Uri blobUri = new($"{storageUrl}/{storageContainer}/{blobName}");
+                blobClient = new(blobUri, new DefaultAzureCredential());
+            }
+            else
+            {
+                blobClient = new(storageConnectionString, storageContainer, blobName);
+            }
 
             await blobClient.UploadAsync(ticketImageBlob, overwrite: true);
 
